@@ -1,0 +1,56 @@
+# Builds the app and publishes it for the servers to download. Copy this file into a Next.js
+# app's repo as .github/workflows/build.yml.
+#
+# Pull requests are only built, as a check. A merge is also published as a release named build-N.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          # The build needs these to exist, but never connects. The real ones stay on the server.
+          MONGODB_URI: mongodb://127.0.0.1:27017/placeholder
+          AUTH_SECRET: placeholder
+
+      - name: Package
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/app"
+          cp -a .next "$RUNNER_TEMP/app/"
+          echo "$GITHUB_SHA $GITHUB_REF_NAME build-$GITHUB_RUN_NUMBER" | tee COMMIT > "$RUNNER_TEMP/app/RELEASE"
+          tar -czf app.tgz --exclude=./.next/cache --exclude=./.next/dev -C "$RUNNER_TEMP/app" .
+
+      - name: Publish
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" app.tgz COMMIT \
+            --target "$GITHUB_SHA" --title "Build $GITHUB_RUN_NUMBER" \
+            --notes "Built from $GITHUB_REF_NAME." --latest
+          # Keep the newest ten builds.
+          gh release list --limit 100 --json tagName --jq '.[].tagName | select(startswith("build-"))' |
+            sort -t- -k2 -rn | tail -n +11 |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# Install and start a version of an app. Run it on the server, as ubuntu, never with sudo.
+#
+#   deploy school-store              the newest version
+#   deploy school-store build-41     one particular build (Next.js apps)
+#   deploy --rollback school-store   go back to the version before the running one
+#   deploy --status                  what is running
+#   deploy --auto                    cron on the development server: deploy whatever is new
+#
+# Each version gets its own folder, so the running app is untouched until the new one is ready.
+# If the new version doesn't answer, the script goes back to the previous one by itself.
+set -euo pipefail
+
+ADMIN="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+APPS="${APPS_HOME:-/srv/apps}"
+SERVER="${SERVER_NAME:-$(cat "$APPS/server-name" 2>/dev/null || true)}" # dev or prod
+GITHUB="${GITHUB_BASE:-https://github.com}"
+KEEP=3        # versions kept, so there is something to go back to
+TRIES="${HEALTH_TRIES:-45}" # health checks, 2 seconds apart
+
+say() { printf '== %s\n' "$*"; }
+fail() { echo "STOPPED: $*" >&2; exit 1; }
+
+# pm2 hands an app everything in the environment of the terminal that starts it. Start from a
+# clean one, so an app's settings come only from its settings file.
+clean_pm2() {
+  env -i HOME="$HOME" USER="${USER:-ubuntu}" PATH="$PATH" ${PM2_HOME:+PM2_HOME="$PM2_HOME"} pm2 "$@"
+}
+
+load() { # read apps/<server>/<app>.conf
+  app="$1"
+  [[ "$app" =~ ^[a-z0-9-]+$ ]] || fail "\"$app\" is not an app name."
+  local conf="$ADMIN/apps/$SERVER/$app.conf"
+  [ -f "$conf" ] || fail "There is no apps/$SERVER/$app.conf. Apps on this server: $(names)"
+  KIND='' REPO='' BRANCH=main PORT='' HEALTH=/ SETTINGS=.env WORKDIR=. START=server.js
+  PREPARE='' KEEP_FILES='' FOLDER='' EXTRA_ENV='' MAX_MEMORY=500M AUTO=no
+  # shellcheck disable=SC1090
+  source "$conf"
+  home="$APPS/$app"
+}
+
+names() { find "$ADMIN/apps/$SERVER" -name '*.conf' -exec basename {} .conf \; | sort | xargs; }
+
+newest() { # the commit of the newest version on GitHub
+  if [ "$KIND" = next ]; then
+    curl -fsSL --max-time 30 "$GITHUB/$REPO/releases/latest/download/COMMIT" | cut -d' ' -f1
+  else
+    git ls-remote "$GITHUB/$REPO" "refs/heads/$BRANCH" | cut -f1
+  fi
+}
+
+running() { cut -d' ' -f1 "$home/current/RELEASE" 2>/dev/null || true; }
+
+download() { # into $release
+  if [ "$KIND" = next ]; then
+    local from="latest/download"
+    [ -z "$build" ] || from="download/$build"
+    curl -fsSL --max-time 300 "$GITHUB/$REPO/releases/$from/app.tgz" -o "$release/app.tgz" ||
+      fail "No such build of $app on GitHub."
+    tar -xzf "$release/app.tgz" -C "$release"
+    rm -f "${release:?}/app.tgz"
+  else
+    local commit
+    commit="$(newest)"
+    [ -n "$commit" ] || fail "$REPO has no branch named $BRANCH."
+    git -C "$release" init -q
+    git -C "$release" fetch -q --depth 1 "$GITHUB/$REPO" "$commit"
+    git -C "$release" checkout -q FETCH_HEAD
+    rm -rf "${release:?}/.git"
+    echo "$commit $BRANCH source" >"$release/RELEASE"
+  fi
+}
+
+prepare() { # packages, settings, and files that must outlive a version
+  [ -z "$SETTINGS" ] || ln -sfn "$home/shared/settings.env" "$release/$WORKDIR/$SETTINGS"
+  local f
+  for f in $KEEP_FILES; do
+    if [ ! -e "$home/shared/$f" ]; then
+      mkdir -p "$(dirname "$home/shared/$f")"
+      cp "$release/$WORKDIR/$f" "$home/shared/$f"
+    fi
+    ln -sfn "$home/shared/$f" "$release/$WORKDIR/$f"
+  done
+  (
+    cd "$release/$WORKDIR"
+    npm ci --no-audit --no-fund --loglevel=error
+    [ -z "$PREPARE" ] || bash -c "$PREPARE"
+  )
+}
+
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
+
+start() {
+  local script="$START" args=""
+  if [ "$KIND" = next ]; then
+    script=node_modules/next/dist/bin/next
+    args="start --hostname 127.0.0.1 --port $PORT"
+  fi
+  APP="$app" CWD="$home/current/$WORKDIR" SCRIPT="$script" ARGS="$args" PORT="$PORT" \
+    MAX="$MAX_MEMORY" EXTRA="$EXTRA_ENV" node -e '
+    const e = process.env;
+    const env = { NODE_ENV: "production", PORT: e.PORT };
+    for (const pair of e.EXTRA.split(/\s+/).filter(Boolean)) {
+      const i = pair.indexOf("=");
+      env[pair.slice(0, i)] = pair.slice(i + 1);
+    }
+    const app = { name: e.APP, cwd: e.CWD, script: e.SCRIPT, args: e.ARGS, exec_mode: "fork",
+      instances: 1, env, max_memory_restart: e.MAX, exp_backoff_restart_delay: 1000,
+      kill_timeout: 5000, time: true };
+    console.log("module.exports = " + JSON.stringify({ apps: [app] }, null, 2));
+  ' >"$home/ecosystem.config.cjs"
+  clean_pm2 delete "$app" >/dev/null 2>&1 || true
+  local i
+  for i in 1 2 3 4 5; do port_open || break; sleep 1; done
+  if port_open; then
+    echo "Something else is already using port $PORT (sudo ss -ltnp shows what)." >&2
+    return 1
+  fi
+  clean_pm2 start "$home/ecosystem.config.cjs" >/dev/null
+}
+
+answers() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$PORT$HEALTH" || true)"
+  [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 500 ]
+}
+
+restarts() {
+  clean_pm2 jlist 2>/dev/null | tail -n 1 | APP="$app" node -e '
+    const a = JSON.parse(require("fs").readFileSync(0, "utf8")).find((p) => p.name === process.env.APP);
+    console.log(a && a.pm2_env.status === "online" ? a.pm2_env.restart_time : "down");'
+}
+
+healthy() { # it answers, and still answers a few seconds later without having crashed
+  local i
+  for ((i = 0; i < TRIES; i++)); do
+    if answers; then
+      sleep 3
+      answers && [ "$(restarts)" = 0 ] && return 0
+      return 1
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+switch_to() {
+  ln -sfn "$1" "$home/current.next"
+  mv -Tf "$home/current.next" "$home/current"
+}
+
+versions() { find "$home/releases" -mindepth 1 -maxdepth 1 -type d | sort; }
+
+remove_version() { # only ever a dated folder inside this app's releases
+  [[ "$1" =~ ^"${home:?}"/releases/[0-9]{8}-[0-9]{6}$ ]] || fail "Not a version folder: $1"
+  rm -rf "${home:?}/releases/$(basename "${1:?}")"
+}
+
+ready() { [ -z "$SETTINGS" ] || [ -s "$home/shared/settings.env" ]; }
+
+deploy() {
+  [ "$KIND" != static ] || fail "$app is only files, in $FOLDER. Copy new ones there."
+  ready || fail "Write $home/shared/settings.env first."
+  [ -z "$SETTINGS" ] || chmod 600 "$home/shared/settings.env"
+  mkdir -p "$home/releases"
+  release="$home/releases/$(date +%Y%m%d-%H%M%S)"
+  mkdir "$release"
+  unfinished="$release"
+  say "Downloading $app"
+  download
+  local commit
+  commit="$(cut -d' ' -f1 "$release/RELEASE")"
+  echo "$commit" >"$home/last-tried"
+  say "Installing packages for ${commit:0:7}"
+  prepare
+  unfinished=''
+
+  local previous
+  previous="$(readlink -f "$home/current" 2>/dev/null || true)"
+  say "Starting ${commit:0:7}"
+  switch_to "$release"
+  if start && healthy; then
+    clean_pm2 save >/dev/null
+    say "$app is running ${commit:0:7} on port $PORT"
+    versions | sort -r | tail -n +$((KEEP + 1)) | while read -r old; do remove_version "$old"; done
+    return 0
+  fi
+
+  echo "The new version of $app did not answer. Its last log lines:" >&2
+  clean_pm2 logs "$app" --lines 25 --nostream >&2 2>/dev/null || true
+  if [ -n "$previous" ] && [ -d "$previous" ] && [ "$previous" != "$release" ]; then
+    say "Going back to $(basename "$previous")"
+    switch_to "$previous"
+    if start && healthy; then say "The previous version is running again"; else
+      echo "The previous version did not answer either: pm2 logs $app" >&2
+    fi
+  else
+    clean_pm2 delete "$app" >/dev/null 2>&1 || true
+    unlink "$home/current"
+  fi
+  remove_version "$release"
+  clean_pm2 save --force >/dev/null || true
+  return 1
+}
+
+rollback() {
+  local now before
+  now="$(readlink -f "$home/current")"
+  before="$(versions | awk -v now="$now" '$0 == now { print last; exit } { last = $0 }')"
+  [ -n "$before" ] || fail "There is no version of $app before the running one."
+  switch_to "$before"
+  if start && healthy; then
+    clean_pm2 save >/dev/null
+    say "$app went back to $(cut -c1-7 "$before/RELEASE")"
+    [ "$AUTO" = no ] || echo "The next merge on GitHub will deploy a new version."
+  else
+    fail "The earlier version did not answer: pm2 logs $app"
+  fi
+}
+
+[ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || fail "Run this as ubuntu, without sudo."
+[ -n "$SERVER" ] && [ -d "$ADMIN/apps/$SERVER" ] || fail "$APPS/server-name must say dev or prod."
+unfinished=''
+trap '[ -z "$unfinished" ] || remove_version "$unfinished"' EXIT
+
+case "${1:-}" in
+--auto)
+  exec 9>"$APPS/.deploy-lock"
+  flock -n 9 || exit 0
+  result=0
+  for app in $(names); do
+    load "$app"
+    [ "$AUTO" = yes ] && ready || continue
+    commit="$(newest 2>/dev/null || true)"
+    # last-tried: don't keep retrying a version that failed; the next merge gets a new try.
+    if [ -z "$commit" ] || [ "$commit" = "$(running)" ] ||
+      [ "$commit" = "$(cat "$home/last-tried" 2>/dev/null || true)" ]; then continue; fi
+    date
+    "$ADMIN/scripts/deploy" --locked "$app" 9>&- || result=1
+  done
+  exit "$result"
+  ;;
+--locked) load "${2:?}"; build=''; deploy ;; # used by --auto, which already holds the lock
+--status)
+  for app in $(names); do
+    load "$app"
+    [ "$KIND" != static ] || continue
+    printf '%-22s port %-5s %-10s %s\n' "$app" "$PORT" "$(running | cut -c1-7)" \
+      "$(answers && echo answering || echo 'NOT ANSWERING')"
+  done
+  ;;
+'' | -h | --help) sed -n '2,12s/^# \{0,1\}//p' "$0" ;;
+*) # one deployment at a time: two would compete for memory
+  if [ -z "${DEPLOY_LOCKED:-}" ]; then
+    DEPLOY_LOCKED=1 exec flock -o "$APPS/.deploy-lock" "$0" "$@"
+  fi
+  if [ "$1" = --rollback ]; then load "${2:?Name the app}"; rollback; else
+    load "$1"; build="${2:-}"; deploy
+  fi
+  ;;
+esac

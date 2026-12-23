@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Connect an app's web address to it, with HTTPS. Run it once per app, as ubuntu, after the
+# address's DNS record points at this server:
+#
+#   add-site school-store
+#
+# It reads DOMAIN, and PORT or FOLDER, from the app's .conf. Running it again is safe.
+set -euo pipefail
+
+ADMIN="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+SERVER="${SERVER_NAME:-$(cat /srv/apps/server-name)}"
+app="${1:?Name the app}"
+[[ "$app" =~ ^[a-z0-9-]+$ ]] || { echo "\"$app\" is not an app name." >&2; exit 1; }
+KIND='' DOMAIN='' PORT='' FOLDER=''
+# shellcheck disable=SC1090
+source "$ADMIN/apps/$SERVER/$app.conf"
+template=site.conf
+[ "$KIND" != static ] || template=static.conf
+[ -n "$DOMAIN" ] && [ -n "$PORT$FOLDER" ] ||
+  { echo "$app.conf needs DOMAIN, and PORT or FOLDER." >&2; exit 1; }
+
+if [ -z "${SKIP_DNS_CHECK:-}" ]; then
+  here="$(curl -fsS --max-time 10 https://checkip.amazonaws.com)"
+  there="$(getent ahostsv4 "$DOMAIN" | awk 'NR == 1 { print $1 }' || true)"
+  if [ "$here" != "$there" ]; then
+    echo "$DOMAIN points to ${there:-nothing}, but this server is $here." >&2
+    echo "Change its DNS record, wait a few minutes, and run this again." >&2
+    exit 1
+  fi
+fi
+
+fill() { sed -e "s/@APP@/$app/g" -e "s/@DOMAIN@/$DOMAIN/g" -e "s/@PORT@/$PORT/g" \
+  -e "s#@FOLDER@#$FOLDER#g" "$1"; }
+install_site() { # if nginx refuses the new file, put things back so the other sites keep working
+  local file="/etc/nginx/sites-available/$app" link="/etc/nginx/sites-enabled/$app" old=''
+  if sudo test -f "$file"; then old="$(sudo cat "$file")"; fi
+  fill "$1" | sudo tee "$file" >/dev/null
+  sudo ln -sfn "$file" "$link"
+  if ! sudo nginx -t -q; then
+    if [ -n "$old" ]; then echo "$old" | sudo tee "$file" >/dev/null; else sudo unlink "$link"; fi
+    echo "nginx refused the site for $app, so nothing was changed." >&2
+    exit 1
+  fi
+  sudo systemctl reload nginx
+}
+
+sudo cp "$ADMIN/nginx/websocket.conf" /etc/nginx/conf.d/websocket.conf
+if ! sudo test -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem"; then
+  install_site "$ADMIN/nginx/before-certificate.conf"
+  sudo certbot certonly --webroot -w /var/www/html -d "$DOMAIN" \
+    --deploy-hook "systemctl reload nginx"
+fi
+install_site "$ADMIN/nginx/$template"
+echo "== https://$DOMAIN now goes to $app (${PORT:+port }$PORT$FOLDER)"
