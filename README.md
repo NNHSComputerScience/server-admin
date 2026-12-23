@@ -33,12 +33,14 @@ Run these on the server, as `ubuntu`. Never type `sudo pm2`.
 | App | Server | Port | Address |
 | --- | --- | --- | --- |
 | `school-store` | development | 8087 | `schoolstoredev.nnhsse.org` |
+| `peer-tutor` | development | 8089 | `peertutornextdev.nnhsse.org` (test site) |
 | `busapp` | production | 5182 | `busapp.nnhsse.org` |
 | `half-caf` | production | 8088 | `nnhshalfcaf.com` |
 | `intelligent-grouping` | production | 8080 | `intelligentgrouping.nnhsse.org` |
 | `music-server` | production | 3030 | `musicserver.nnhsse.org` |
 | `classroom-leds` | production | 3000 | `classroomleds.nnhsse.org` |
 | `peer-tutor-legacy` | production | 8082 | `peertutordev.nnhsse.org` |
+| `peer-tutor` | production, from cutover | 8089 | `peertutor.nnhsse.org` |
 | `class` | production | none | `class.nnhsse.org` (files in `/srv/sites/class`) |
 
 ## What is here
