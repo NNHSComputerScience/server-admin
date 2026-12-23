@@ -176,7 +176,7 @@ deploy() {
   unfinished=''
 
   local previous
-  previous="$(readlink -f "$home/current" 2>/dev/null || true)"
+  previous="$(readlink -e "$home/current" 2>/dev/null || true)" # empty the first time
   say "Starting ${commit:0:7}"
   switch_to "$release"
   if start && healthy; then
@@ -205,7 +205,7 @@ deploy() {
 
 rollback() {
   local now before
-  now="$(readlink -f "$home/current")"
+  now="$(readlink -e "$home/current")" || fail "$app has not been deployed yet."
   before="$(versions | awk -v now="$now" '$0 == now { print last; exit } { last = $0 }')"
   [ -n "$before" ] || fail "There is no version of $app before the running one."
   switch_to "$before"

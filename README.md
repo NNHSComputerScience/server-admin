@@ -4,6 +4,7 @@ How the software engineering apps get from GitHub to our two AWS servers. This r
 
 - [Build a server](docs/server-setup.md)
 - [Move the school store](docs/school-store-move.md)
+- [Move the apps to the new production server](docs/move-production.md)
 
 ## How it works
 
@@ -26,6 +27,19 @@ Run these on the server, as `ubuntu`. Never type `sudo pm2`.
 | Restart an app | `pm2 restart school-store` |
 | Change an app's settings | `nano /srv/apps/school-store/shared/settings.env`, then restart it |
 | Get the latest copy of this repo | `git -C ~/server-admin pull` |
+
+## Apps
+
+| App | Server | Port | Address |
+| --- | --- | --- | --- |
+| `school-store` | development | 8087 | `schoolstoredev.nnhsse.org` |
+| `busapp` | production | 5182 | `busapp.nnhsse.org` |
+| `half-caf` | production | 8088 | `nnhshalfcaf.com` |
+| `intelligent-grouping` | production | 8080 | `intelligentgrouping.nnhsse.org` |
+| `music-server` | production | 3030 | `musicserver.nnhsse.org` |
+| `classroom-leds` | production | 3000 | `classroomleds.nnhsse.org` |
+| `peer-tutor-legacy` | production | 8082 | `peertutordev.nnhsse.org` |
+| `class` | production | none | `class.nnhsse.org` (files in `/srv/sites/class`) |
 
 ## What is here
 
