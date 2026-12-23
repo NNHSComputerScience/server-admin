@@ -10,14 +10,8 @@ The legacy store's database is only read, never changed. To go back, see the end
 
 In the `school-store` repo:
 
-1. Merge pull request #81 into `next-port`.
-2. Add `app-workflow/build.yml` from this repo as `.github/workflows/build.yml` on `next-port`. Until `next-port` merges into `main`, change its branch line to:
-
-   ```yaml
-   branches: [next-port]
-   ```
-
-3. Open the repo's **Actions** tab. When the build is green, **Releases** shows `build-1`.
+1. Merge pull request #81 into `next-port`. It adds `.github/workflows/build.yml`, a copy of `app-workflow/build.yml` from this repo that builds `next-port` instead of `main`. When `next-port` merges into `main`, change that line back to `branches: [main]`.
+2. Open the repo's **Actions** tab. When the build is green, **Releases** shows `build-1`.
 
 ## 2. Google sign-in
 
