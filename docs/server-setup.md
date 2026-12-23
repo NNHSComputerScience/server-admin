@@ -6,7 +6,7 @@ Nothing here touches the current servers. Lines in `<angle brackets>` are yours 
 
 | Setting | Development | Production |
 | --- | --- | --- |
-| Name | `se-dev-2027` | `se-prod-2027` |
+| Name | `se-dev` | `se-prod` |
 | Type | `t3.small` | `t3.medium` |
 | Disk | 20 GB, gp3 | 20 GB, gp3 |
 | System | Ubuntu Server 24.04 LTS, 64-bit (x86) | the same |
