@@ -28,6 +28,14 @@ Run these on the server, as `ubuntu`. Never type `sudo pm2`.
 | Change an app's settings | `nano /srv/apps/school-store/shared/settings.env`, then restart it |
 | Get the latest copy of this repo | `git -C ~/server-admin pull` |
 
+## Servers
+
+| Name | Size | Elastic IP |
+| --- | --- | --- |
+| `se-dev` | `t3.small` | 3.130.96.3 |
+| `se-prod` | `t3.medium` | not built yet |
+
+
 ## Apps
 
 | App | Server | Port | Address |
