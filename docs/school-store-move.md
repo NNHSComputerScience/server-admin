@@ -84,7 +84,7 @@ Fix anything marked PROBLEM. A warning that `EMAIL_MODE` is `log` is expected fo
 
 ## 7. Switch the web address
 
-1. In DreamHost, delete the `schoolstoredev` record and add an **A** record with the new server's Elastic IP.
+1. In DreamHost, delete the `schoolstoredev` record. Add an **A** record with the new server's Elastic IP, or a **CNAME** to a name that has it, such as `se-dev.nnhsse.org`. A CNAME can't share its name with any other record.
 2. Wait a few minutes, then on the new server:
 
    ```sh
