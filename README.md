@@ -4,6 +4,7 @@ How the software engineering apps get from GitHub to our two AWS servers. This r
 
 - [Build a server](docs/server-setup.md)
 - [Move the school store](docs/school-store-move.md)
+- [Move peer tutoring](docs/peer-tutor-move.md): the test site now, the cutover later
 - [Move the apps to the new production server](docs/move-production.md)
 
 ## How it works
