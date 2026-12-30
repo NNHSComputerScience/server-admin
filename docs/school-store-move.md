@@ -99,6 +99,7 @@ At `https://schoolstoredev.nnhsse.org`:
 
 - [ ] Sign in with Google as an admin. The dashboard opens.
 - [ ] Items and orders match the migration report.
+- [ ] Add a pickup time in **Dashboard → Pickup times**. The legacy store had none, so checkout has no times to offer until you do.
 - [ ] Place an order, check it off, and see the stock drop.
 - [ ] Upload an item photo from a phone.
 
