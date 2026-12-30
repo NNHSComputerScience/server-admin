@@ -99,7 +99,7 @@ Don't change LED scenes on the old server after this. If someone does, run the l
 
 1. **New server:** `deploy <app>`. It should end with "is running". If it doesn't, stop here; the old app is still serving everyone.
 2. **Old server:** `sudo pm2 stop <old pm2 name>`.
-3. **DreamHost:** delete the address's record. Add an **A** record with the new server's Elastic IP, or a **CNAME** to a name that has it, such as `se-prod.nnhsse.org`. A CNAME can't share its name with any other record.
+3. **DreamHost:** delete the address's record. Add an **A** record with the new server's Elastic IP, or a **CNAME** to a name that has it, such as `se-prod.nnhsse.org`. A CNAME's value must be a name, never an IP address, and the CNAME can't share its name with any other record.
 4. **New server**, a few minutes later: `add-site <app>`. If DNS hasn't changed yet, it says so. Wait, and run it again.
 5. **Check it** with the list below before starting the next app.
 

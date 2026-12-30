@@ -20,9 +20,17 @@ template=site.conf
   { echo "$app.conf needs DOMAIN, and PORT or FOLDER." >&2; exit 1; }
 
 if [ -z "${SKIP_DNS_CHECK:-}" ]; then
+  command -v dig > /dev/null || { echo "Install dig first: sudo apt install -y bind9-dnsutils" >&2; exit 1; }
   here="$(curl -fsS --max-time 10 https://checkip.amazonaws.com)"
   for name in $DOMAIN $ALIASES; do
-    there="$(getent ahostsv4 "$name" | awk 'NR == 1 { print $1 }' || true)"
+    # dig lists any CNAME targets (ending in ".") first, then the address they lead to.
+    there="$(dig +short "$name" A 2> /dev/null | grep -v '^;' | tail -n 1 || true)"
+    if [[ "$there" == *. ]]; then
+      echo "$name is a CNAME to $there, which has no address." >&2
+      echo "A CNAME must name another host, such as se-$SERVER.nnhsse.org, never an IP address." >&2
+      echo "Change its DNS record, wait a few minutes, and run this again." >&2
+      exit 1
+    fi
     if [ "$here" != "$there" ]; then
       echo "$name points to ${there:-nothing}, but this server is $here." >&2
       echo "Change its DNS record, wait a few minutes, and run this again." >&2

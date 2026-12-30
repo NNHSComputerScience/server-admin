@@ -68,7 +68,7 @@ sudo apt update && sudo apt upgrade -y
 
 # Node 24
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt install -y nodejs nginx certbot git unattended-upgrades
+sudo apt install -y nodejs nginx certbot git unattended-upgrades bind9-dnsutils
 
 # pm2 keeps the apps running; logrotate keeps logs from filling the disk
 sudo npm install -g pm2
