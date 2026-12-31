@@ -162,7 +162,7 @@ Then give the team the roles they need on **User Roles**. Everything here is mad
 ### Cutover day
 
 1. **On GitHub,** in the peer-tutor repo:
-   1. Merge `next-port` into `main`. In the same pull request, change `.github/workflows/build.yml` back to `branches: [main]`.
+   1. Merge `next-port` into `main` with **Create a merge commit**, not squash, so the phase commits that the repo's docs link to stay in `main`'s history. In the same pull request, change `.github/workflows/build.yml` back to `branches: [main]`.
    2. When the build is green, note its number on **Releases** (`build-N`). About five minutes later, the test site runs it.
    3. Under **Settings → Rules**, change the Build rule's target from `next-port` to `main`.
 2. **Write down** the legacy leaderboard's top 3, and export the legacy tutor table. Its Absences column is the old days-missed number.
